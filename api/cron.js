@@ -50,7 +50,8 @@ export default async function handler(req, res) {
           title: f.title?.stringValue || '',
           deadline: f.deadline?.stringValue || '',
           isElective: f.isElective?.booleanValue || false,
-          electiveSlotId: f.electiveSlotId?.stringValue || ''
+          electiveSlotId: f.electiveSlotId?.stringValue || '',
+          ownerId: f.ownerId?.stringValue || ''
         };
       })
       .filter((t) => {
@@ -79,8 +80,9 @@ export default async function handler(req, res) {
 
       for (const task of upcomingTasks) {
         if (task.group !== mGroup) continue;
-        if (task.isElective && task.electiveSlotId && !userElectives[task.electiveSlotId]) {
-          continue;
+        if (task.isElective) {
+          if (task.ownerId && task.ownerId !== uid) continue;
+          if (!task.ownerId && task.electiveSlotId && !userElectives[task.electiveSlotId]) continue;
         }
 
         const taskState = userTasksMap[task.id]?.mapValue?.fields || {};
