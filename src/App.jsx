@@ -1912,7 +1912,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== 5. УСПІШНІСТЬ (АДМІН) ==================== */}
+                {/* ==================== 5. УСПІШНІСТЬ (АДМІН) ==================== */}
         {activeTab === 'grades' && isAdmin && activeSemester && (
           <div className="space-y-4">
             <h2 className="text-base font-semibold text-white">Зведена успішність ({activeGroupLabel})</h2>
@@ -1922,7 +1922,8 @@ export default function App() {
               onChange={(e) => setAdminGradeSubjectId(e.target.value)}
               className="w-full bg-[#131B2E] border border-gray-800 rounded-xl px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-blue-500"
             >
-              <option value="">Загальний рейтинг по всіх предметах</option>
+              <option value="">Загальний рейтинг (обов'язкові + вибіркові)</option>
+              <option value="__electives__">Тільки вибіркові дисципліни</option>
               {semSubjects
                 .filter((s) => !s.isElective)
                 .map((s) => (
@@ -1941,36 +1942,111 @@ export default function App() {
                     const eMap = pDoc.exams || {};
                     const regularSubjs = semSubjects.filter((s) => !s.isElective);
 
+                    // Вибіркові дисципліни конкретного студента m у поточному семестрі
+                    const studentElectives = Object.entries(m.electives || {})
+                      .filter(
+                        ([, val]) =>
+                          val &&
+                          val.semesterId === activeSemesterId &&
+                          (val.group || 'lk52') === activeGroup
+                      )
+                      .map(([slotId, val]) => ({
+                        id: `elective_${slotId}`,
+                        slotId,
+                        isElective: true,
+                        name: val.name || 'Вибіркова дисципліна',
+                        controlType: val.controlType || 'credit'
+                      }));
+
+                    // Підрахунок балів по предмету з урахуванням власника вибіркової
+                    const calcStudentSubjStats = (subj) => {
+                      const subjTasks = tasks.filter((t) => {
+                        if (
+                          t.semesterId !== activeSemesterId ||
+                          (t.group || 'lk52') !== activeGroup ||
+                          t.subjectId !== subj.id ||
+                          t.type === 'lecture'
+                        ) {
+                          return false;
+                        }
+                        if (subj.isElective) {
+                          return t.ownerId === m.id;
+                        }
+                        return true;
+                      });
+
+                      const earnedTasks = subjTasks.reduce((acc, t) => {
+                        const s = tMap[t.id]?.score;
+                        return acc + (s !== '' && s !== undefined && !Number.isNaN(Number(s)) ? Number(s) : 0);
+                      }, 0);
+                      const doneCount = subjTasks.filter((t) => tMap[t.id]?.done).length;
+                      const bonus = Number(bMap[subj.id]) || 0;
+                      const exam = Number(eMap[subj.id]) || 0;
+
+                      if (subj.controlType === 'exam') {
+                        const semesterTotal = Math.min(50, earnedTasks + bonus);
+                        return {
+                          doneCount,
+                          totalCount: subjTasks.length,
+                          finalTotal: Math.min(100, semesterTotal + exam)
+                        };
+                      }
+                      return {
+                        doneCount,
+                        totalCount: subjTasks.length,
+                        finalTotal: Math.min(100, earnedTasks + bonus)
+                      };
+                    };
+
                     let scoreText = '0';
                     let subText = '';
 
-                    if (adminGradeSubjectId) {
+                    if (adminGradeSubjectId === '__electives__') {
+                      if (studentElectives.length === 0) {
+                        scoreText = '—';
+                        subText = 'Вибіркову ще не налаштовано';
+                      } else {
+                        let elSum = 0;
+                        const names = [];
+                        studentElectives.forEach((el) => {
+                          const st = calcStudentSubjStats(el);
+                          elSum += st.finalTotal;
+                          names.push(`${el.name}: ${st.finalTotal}`);
+                        });
+                        scoreText = `${elSum} б.`;
+                        subText = names.join(' • ');
+                      }
+                    } else if (adminGradeSubjectId) {
                       const subj = regularSubjs.find((s) => s.id === adminGradeSubjectId);
                       if (subj) {
-                        const st = calcSubjectStats(subj, tMap, bMap, eMap);
+                        const st = calcStudentSubjStats(subj);
                         scoreText = `${st.finalTotal} / 100`;
                         subText = `Здано робіт: ${st.doneCount}/${st.totalCount}`;
                       }
                     } else {
+                      const allStudentSubjs = [...regularSubjs, ...studentElectives];
                       let sum = 0;
-                      regularSubjs.forEach((s) => {
-                        sum += calcSubjectStats(s, tMap, bMap, eMap).finalTotal;
+                      allStudentSubjs.forEach((s) => {
+                        sum += calcStudentSubjStats(s).finalTotal;
                       });
-                      const avg = regularSubjs.length ? (sum / regularSubjs.length).toFixed(1) : '0';
+                      const avg = allStudentSubjs.length ? (sum / allStudentSubjs.length).toFixed(2) : '0';
+                      const elNote = studentElectives.length > 0
+                        ? ` (з вибірк.: ${studentElectives.map((e) => e.name).join(', ')})`
+                        : '';
                       scoreText = `Середній: ${avg}`;
-                      subText = `Всього балів: ${sum}`;
+                      subText = `Сума: ${sum} (${allStudentSubjs.length} предм.)${elNote}`;
                     }
 
                     return (
                       <div key={m.id} className="p-3.5 flex items-center justify-between gap-2 text-xs">
-                        <div>
-                          <div className="font-semibold text-white">{m.name}</div>
-                          <div className="text-gray-400 mt-0.5">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">{m.name}</div>
+                          <div className="text-gray-400 mt-0.5 break-words">
                             {m.username ? `@${m.username} • ` : ''}
                             {subText}
                           </div>
                         </div>
-                        <div className="font-mono font-bold text-blue-400 text-sm">{scoreText}</div>
+                        <div className="font-mono font-bold text-blue-400 text-sm shrink-0">{scoreText}</div>
                       </div>
                     );
                   })}
