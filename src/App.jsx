@@ -312,7 +312,7 @@ export default function App() {
     return [...regular, ...electiveList];
   }, [subjects, activeSemesterId, activeGroup, myElectives]);
 
-  // Завдання семестру (включаючи особисті завдання по вибіркових)
+  // Завдання семестру (особисті вибіркові видимі тільки власнику)
   const semTasks = useMemo(
     () =>
       tasks.filter((t) => {
@@ -322,7 +322,7 @@ export default function App() {
         }
         return true;
       }),
-    [tasks, activeSemesterId, activeGroup, tgUser, myElectives]
+    [tasks, activeSemesterId, activeGroup, tgUser]
   );
 
   const semSchedule = useMemo(
@@ -517,6 +517,17 @@ export default function App() {
     await deleteDoc(doc(db, 'subjects', subjId));
     semTasks.filter((t) => t.subjectId === subjId).forEach((t) => deleteDoc(doc(db, 'tasks', t.id)));
     semSchedule.filter((l) => l.subjectId === subjId).forEach((l) => deleteDoc(doc(db, 'schedule', l.id)));
+    setSelectedSubjectId(null);
+  };
+
+  const handleDeleteMyElective = async (slotId) => {
+    if (!tgUser || !window.confirm('Видалити цю вибіркову дисципліну зі свого профілю?')) return;
+    const updatedElectives = { ...myElectives };
+    delete updatedElectives[slotId];
+    await updateDoc(doc(db, 'members', tgUser.id), { electives: updatedElectives });
+    semTasks
+      .filter((t) => t.isElective && t.electiveSlotId === slotId && t.ownerId === tgUser.id)
+      .forEach((t) => deleteDoc(doc(db, 'tasks', t.id)));
     setSelectedSubjectId(null);
   };
 
@@ -765,8 +776,7 @@ export default function App() {
       </div>
     );
   }
-// === КОНЕЦ ЧАСТИ 1 ===
-  return (
+    return (
     <div className="min-h-screen bg-[#0B0F19] text-gray-100 pb-24 font-sans selection:bg-blue-500/30">
       {/* Шапка */}
       <header className="sticky top-0 z-30 bg-[#0B0F19]/90 backdrop-blur-md border-b border-gray-800/80 px-4 py-3">
@@ -1270,14 +1280,16 @@ export default function App() {
                   >
                     <Pencil size={15} />
                   </button>
-                  {!selectedSubject.isElective && canEdit && (
-                    <button
-                      onClick={() => handleDeleteSubject(selectedSubject.id)}
-                      className="p-2 rounded-xl bg-[#131B2E] border border-gray-800 text-rose-400 hover:bg-rose-500/10"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  )}
+                  <button
+                    onClick={() =>
+                      selectedSubject.isElective
+                        ? handleDeleteMyElective(selectedSubject.slotId)
+                        : handleDeleteSubject(selectedSubject.id)
+                    }
+                    className="p-2 rounded-xl bg-[#131B2E] border border-gray-800 text-rose-400 hover:bg-rose-500/10"
+                  >
+                    <Trash2 size={15} />
+                  </button>
                 </div>
               )}
             </div>
