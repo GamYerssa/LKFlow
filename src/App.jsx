@@ -30,6 +30,7 @@ export default function App() {
   const [tasks, setTasks] = useState([]);
   const [schedule, setSchedule] = useState([]);
   const [members, setMembers] = useState([]);
+  const [membersLoaded, setMembersLoaded] = useState(false);
   const [customLists, setCustomLists] = useState([]);
 
   const [userProgress, setUserProgress] = useState({});
@@ -130,6 +131,7 @@ export default function App() {
 
     const unsubMembers = onSnapshot(collection(db, 'members'), (snap) => {
       setMembers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setMembersLoaded(true);
     }, handleErr);
 
     const unsubLists = onSnapshot(collection(db, 'lists'), (snap) => {
@@ -159,13 +161,13 @@ export default function App() {
     }
   }, [currentMemberRecord, activeGroup]);
 
-  // Авто-реєстрація користувача в базі при вході (після вибору групи)
+  // Авто-реєстрація користувача в базі при вході (тільки після завантаження бази)
   useEffect(() => {
-    if (!authReady || !tgUser || !activeGroup) return;
+    if (!authReady || !membersLoaded || !tgUser || !activeGroup) return;
 
     const existing = members.find((m) => m.id === tgUser.id);
     const preInvited = tgUser.username
-      ? members.find((m) => m.id === `pre-${tgUser.username}` || (m.id.startsWith('pre-') && m.username === tgUser.username))
+      ? members.find((m) => m.id === `pre-${tgUser.username}` || (m.id.startsWith('pre-') && (m.username || '').toLowerCase() === tgUser.username))
       : null;
 
     const isRoot = ROOT_ADMIN_USERNAMES.includes(tgUser.username);
@@ -188,10 +190,24 @@ export default function App() {
       if (preInvited) {
         deleteDoc(doc(db, 'members', preInvited.id)).catch(() => {});
       }
-    } else if (isRoot && existing.role !== 'admin') {
-      updateDoc(doc(db, 'members', tgUser.id), { role: 'admin' }).catch(() => {});
+    } else {
+      const updates = {};
+      if (isRoot && existing.role !== 'admin') {
+        updates.role = 'admin';
+      } else if (preInvited && preInvited.role === 'editor' && existing.role !== 'editor') {
+        updates.role = 'editor';
+      }
+      if (tgUser.username && existing.username !== tgUser.username) {
+        updates.username = tgUser.username;
+      }
+      if (Object.keys(updates).length > 0) {
+        updateDoc(doc(db, 'members', tgUser.id), updates).catch(() => {});
+      }
+      if (preInvited) {
+        deleteDoc(doc(db, 'members', preInvited.id)).catch(() => {});
+      }
     }
-  }, [authReady, tgUser, members, activeGroup]);
+  }, [authReady, membersLoaded, tgUser, members, activeGroup]);
 
   // Підписка на особистий прогрес
   useEffect(() => {
@@ -676,7 +692,7 @@ export default function App() {
     e.preventDefault();
     const clean = newEditorUsername.replace('@', '').trim().toLowerCase();
     if (!clean) return;
-    const existing = members.find((m) => (m.username || '').toLowerCase() === clean);
+    const existing = members.find((m) => (m.username || '').toLowerCase() === clean && !m.id.startsWith('pre-'));
     if (existing) {
       await updateDoc(doc(db, 'members', existing.id), { role: 'editor' });
     } else {
