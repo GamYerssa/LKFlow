@@ -318,7 +318,7 @@ export default function App() {
       tasks.filter((t) => {
         if (t.semesterId !== activeSemesterId || (t.group || 'lk52') !== activeGroup) return false;
         if (t.isElective) {
-          return t.ownerId === tgUser?.id || Boolean(myElectives[t.electiveSlotId]);
+          return t.ownerId === tgUser?.id;
         }
         return true;
       }),
